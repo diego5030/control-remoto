@@ -157,6 +157,9 @@ const PC = {
     $('bParar').onclick = () => this.parar();
     $('bVer').onclick = () => this.ocultar(!this.oculto);
     $('bNuevo').onclick = () => this.cambiarCodigo();
+    $('afuera').onchange = e => { guardar('afuera', e.target.checked); this.entrada = null; this.orden(['afuera', e.target.checked]); this.pintarAfuera(); };
+    this.pintarAfuera();
+    window.addEventListener('online', () => { if (this.flujo) this.escuchar(); });
     $('selPantalla').onchange = e => this.orden(['pantalla', +e.target.value]);
     const t = leer('turn', {});
     $('tUrl').value = t.urls || ''; $('tUsr').value = t.username || ''; $('tCla').value = t.credential || '';
@@ -204,16 +207,22 @@ const PC = {
     ws.onmessage = e => {
       const m = JSON.parse(e.data);
       if (m.t === 'hola') {
-        this.info = m; guardar('ayudante', true); this.pintarAyudante(true);
+        this.info = m; guardar('ayudante', true); this.pintarAyudante(true); this.pintarAfuera();
+        this.orden(['afuera', leer('afuera', false)]);
         if (this.flujo) { this.elegirPantalla(); this.orden(['activo', true]); }
         this.contar();
       } else if (m.t === 'puente') {
         this.puente = m.puerto ? m : null;
         if (!m.puerto && this.flujo) this.aviso('Cierra la ventana negra “Control remoto” de la versión anterior: ocupa el puente que usa el celular. Después deja de compartir y comparte otra vez.');
+      } else if (m.t === 'red') {   // cambió de Wi-Fi: dar la dirección nueva y volver a anunciarse
+        if (this.info) this.info.ips = m.ips;
+        this.entrada = null;
+        if (this.flujo) this.escuchar();
+      } else if (m.t === 'afuera') { this.entrada = m.ip ? m : null; this.pintarAfuera(m);
       } else if (m.t === 'cur') for (const c of this.celulares.values()) if (c.mov && c.mov.readyState === 'open') c.mov.send(e.data);
     };
     ws.onclose = () => {
-      const estaba = !!this.info; this.ws = null; this.info = null; this.puente = null;
+      const estaba = !!this.info; this.ws = null; this.info = null; this.puente = this.entrada = null; this.pintarAfuera();
       this.pintarAyudante(false, aviso && !estaba); this.contar();
       if (estaba) { clearTimeout(this.vuelve); this.vuelve = setTimeout(() => this.conectarAyudante(false), 4000); }
     };
@@ -223,6 +232,15 @@ const PC = {
     $('p1txt').textContent = si ? 'Listo. El celular puede mover el mouse y escribir.' : 'Conecta la página con el ayudante de este computador.';
     $('bAyuda').hidden = si; $('bAyuda').disabled = false; $('bAyuda').textContent = 'Activar'; $('bApagar').hidden = !si;
     $('p1falta').hidden = !falta;
+  },
+  pintarAfuera(m) {
+    const si = leer('afuera', false);
+    $('afuera').checked = si;
+    $('afueraTxt').textContent = !si ? 'Abre una entrada en tu router, con clave, solo mientras compartes.'
+      : !this.info ? 'Falta activar el paso 1.' : !this.flujo ? 'Se abrirá cuando compartas la pantalla.' : !m ? 'Pidiendo la entrada al router…'
+      : m.ip ? 'Entrada abierta. Prueba a entrar con datos móviles o desde otro Wi-Fi.'
+      : m.error === 'compartida' ? 'El proveedor de internet de este lugar no permite entradas. Se intentará la conexión directa.'
+      : 'El router de este lugar no permite abrir la entrada (función UPnP). Se intentará la conexión directa.';
   },
   orden(o) { if (this.info) this.ws.send(typeof o === 'string' ? o : JSON.stringify(o)); },
   elegirPantalla() {
@@ -256,14 +274,14 @@ const PC = {
     $('p2').classList.add('hecho'); $('bCompartir').hidden = true; $('bParar').hidden = false;
     $('p2txt').textContent = 'Compartiendo. Deja esta página abierta; puedes minimizarla.';
     if (this.info) { this.elegirPantalla(); this.orden(['activo', true]); }
-    this.escuchar();
+    this.pintarAfuera(); this.escuchar();
   },
   parar() {
     if (!this.flujo) return;
     this.flujo.getTracks().forEach(t => t.stop()); this.flujo = null;
     for (const c of [...this.celulares.values()]) this.quitar(c, true);
     if (this.buzon) { this.buzon.cerrar(); this.buzon = null; }
-    this.orden(['activo', false]);
+    this.orden(['activo', false]); this.entrada = null; this.pintarAfuera();
     $('p2').classList.remove('hecho'); $('bCompartir').hidden = false; $('bParar').hidden = true; $('cualPantalla').hidden = true;
     $('p2txt').textContent = 'Elige “Pantalla completa” en la ventana que abre el navegador.';
   },
@@ -281,7 +299,10 @@ const PC = {
   /* El celular puede entrar por el puente del ayudante, dentro de este mismo computador. */
   get hieloCelular() {
     const p = this.puente;
-    return p && this.info ? this.hielo.concat({ urls: this.info.ips.slice(0, 3).map(ip => 'turn:' + ip + ':' + p.puerto + '?transport=tcp'), username: p.usuario, credential: p.clave }) : this.hielo;
+    if (!p || !this.info) return this.hielo;
+    const sitios = this.info.ips.slice(0, 3).map(ip => ip + ':' + p.puerto);
+    if (this.entrada) sitios.push(this.entrada.ip + ':' + this.entrada.puerto);
+    return this.hielo.concat({ urls: sitios.map(d => 'turn:' + d + '?transport=tcp'), username: p.usuario, credential: p.clave });
   },
 
   mensaje(m) {
@@ -317,7 +338,7 @@ const PC = {
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') this.quitar(c); };
     pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) for (const r of this.rutasPropias(e.candidate)) this.buzon && this.buzon.enviar(c.id, { t: 'ruta', c: r }); };
     await pc.setLocalDescription(await pc.createOffer());
-    this.buzon.enviar(c.id, { t: 'oferta', sdp: pc.localDescription.sdp, hielo: this.hieloCelular, puente: !!this.puente, ayudante: !!this.info });
+    this.buzon.enviar(c.id, { t: 'oferta', sdp: pc.localDescription.sdp, hielo: this.hieloCelular, puente: !!this.puente, afuera: !!this.entrada, ayudante: !!this.info });
   },
   /* El navegador esconde la dirección local tras un nombre ".local" que algunos routers no resuelven.
      El ayudante sí la conoce: se ofrece también, para que en la misma casa la conexión sea directa. */
@@ -449,7 +470,7 @@ const Visor = {
   Z: 1, tx: 0, ty: 0, caja: { x: 0, y: 0, w: 1, h: 1 },
 
   async abrir(codigo) {
-    this.codigo = codigo; this.simple = false;
+    this.codigo = codigo; this.simple = false; this.fallas = 0;
     $('cel').hidden = $('pc').hidden = true; $('visor').hidden = false;
     document.documentElement.style.background = '#000';
     this.medidas(); this.conectar();
@@ -470,7 +491,7 @@ const Visor = {
   estado(t, boton) { $('estado').textContent = t || ''; $('bReintentar').hidden = !boton; },
 
   async conectar() {
-    this.soltar(); this.estado('Conectando con el computador…');
+    clearTimeout(this.otra); this.soltar(); this.estado(this.fallas ? $('estado').textContent : 'Conectando con el computador…', this.fallas > 2);
     const intento = this.intento, llave = await abrirCodigo(this.codigo);
     if (intento !== this.intento) return;
     const yo = azar(8), rutas = [];
@@ -480,7 +501,7 @@ const Visor = {
     const b = this.buzon = new Buzon(llave, yo, async m => {
       if (intento !== this.intento) return;
       if (m.t === 'oferta' && !oferta) {
-        oferta = true; d.ayudante = !!m.ayudante; d.puente = !!m.puente; clearInterval(this.busca); this.estado('Abriendo la pantalla…');
+        oferta = true; d.ayudante = !!m.ayudante; d.puente = !!m.puente; d.afuera = !!m.afuera; clearInterval(this.busca); if (!this.fallas) this.estado('Abriendo la pantalla…');
         const pc = this.pc = new RTCPeerConnection({ iceServers: m.hielo || STUN, bundlePolicy: 'max-bundle' });
         this.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
         this.mov = pc.createDataChannel('mov', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
@@ -501,7 +522,7 @@ const Visor = {
         await pc.setLocalDescription(await pc.createAnswer());
         b.enviar('pc', { t: 'respuesta', sdp: pc.localDescription.sdp });
         rutas.splice(0).forEach(c => pc.addIceCandidate(c).catch(() => {}));
-        setTimeout(() => { if (intento === this.intento && !this.vivo) this.sinRuta(); }, 25000);
+        setTimeout(() => { if (intento === this.intento && !this.vivo) this.sinRuta(); }, 16000);
       } else if (m.t === 'ruta') {
         d.pc.add(claseRuta(m.c.candidate));
         if (this.pc && this.pc.remoteDescription) this.pc.addIceCandidate(m.c).catch(() => {}); else rutas.push(m.c);
@@ -516,14 +537,16 @@ const Visor = {
   },
   sinRuta() {
     const d = this.diag, l = s => [...s].join(', ') || 'ninguna';
-    this.soltar(true);
-    this.estado((d.ayudante ? 'Encontré el computador, pero esta red no deja conectar directo. Prueba cambiando entre Wi-Fi y datos móviles.' : 'Encontré el computador, pero allá falta pulsar Activar (paso 1). Hazlo y prueba otra vez.')
-      + '\n\nDetalle: ayudante ' + (d.ayudante ? 'sí' : 'no') + ', puente ' + (d.puente ? 'sí' : 'no') + '. Computador: ' + l(d.pc) + '. Celular: ' + l(d.cel) + '.', true);
+    this.soltar(true); this.fallas++;
+    clearTimeout(this.otra); this.otra = setTimeout(() => this.codigo && this.conectar(), this.fallas < 3 ? 800 : 8000);
+    if (this.fallas < 3) return this.estado('Buscando otro camino hacia el computador…');
+    this.estado((d.ayudante ? (d.afuera ? 'Todavía no hay camino hacia el computador desde esta red.' : 'Desde esta red falta una entrada. En la página del computador marca “Entrar desde otros lugares”.') : 'Al computador le falta pulsar Activar (paso 1).') + ' Sigo intentando.'
+      + '\n\nDetalle: ayudante ' + (d.ayudante ? 'sí' : 'no') + ', puente ' + (d.puente ? 'sí' : 'no') + ', entrada ' + (d.afuera ? 'sí' : 'no') + '. Computador: ' + l(d.pc) + '. Celular: ' + l(d.cel) + '.', true);
   },
   caida() { if (!this.codigo) return; this.soltar(); this.estado('Se cortó la conexión. Volviendo a entrar…'); clearTimeout(this.otra); this.otra = setTimeout(() => this.codigo && this.conectar(), 1200); },
 
   entrar(intento) {
-    this.vivo = true; this.estado(''); this.ultimoPong = performance.now(); this.st = null; this.ida = 0;
+    this.vivo = true; this.fallas = 0; this.estado(''); this.ultimoPong = performance.now(); this.st = null; this.ida = 0;
     this.decir({ t: 'calidad', q: CFG.calidad });
     const cuando = performance.now();
     this.pulso = setInterval(() => {
@@ -531,7 +554,7 @@ const Visor = {
       if (performance.now() - this.ultimoPong > 6000) return this.caida();
       this.decir({ t: 'ping', n: performance.now() });
       // Si en 7 s no aparece imagen, el formato de video no le sirvió a este celular: se pide el más compatible.
-      if (!this.simple && !video.videoWidth && performance.now() - cuando > 7000) { this.simple = true; this.caida(); }
+      if (!this.simple && !(this.st && this.st.f) && performance.now() - cuando > 7000) { this.simple = true; this.caida(); }
     }, 1000);
     ayuda();
     if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
@@ -731,7 +754,8 @@ function panel(id) {
 $('bTeclas').onclick = () => panel('panelTeclas');
 $('bAjustes').onclick = () => panel('panelAjustes');
 $('bSalir').onclick = () => Visor.cerrar();
-$('bReintentar').onclick = () => Visor.conectar();
+$('bReintentar').onclick = () => { Visor.fallas = 0; Visor.conectar(); };
+window.addEventListener('online', () => { if (Visor.codigo && !Visor.vivo) { Visor.fallas = 0; Visor.conectar(); } });
 $('bZoom').onclick = () => {   // 1x, 2x, 3x y vuelve, centrado en el mouse
   const p = Visor.enPantalla(), z = Visor.Z < 1.9 ? 2 : Visor.Z < 2.9 ? 3 : 1; Visor.zoom(z, p.x, p.y);
 };

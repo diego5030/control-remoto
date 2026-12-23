@@ -9,21 +9,28 @@ Seguridad:
   - Mientras se comparte la pantalla abre además un puente (TURN) en la red de la casa, puerto 8765, para que el
     celular llegue aunque el router o el firewall estorben. Pide una clave nueva cada vez y solo comunica con el
     navegador de este mismo computador; lo que pasa por él va cifrado.
+  - Solo si se marca "Entrar desde otros lugares" en la página, pide al router (UPnP) una entrada hacia ese puente.
+    La quita al dejar de compartir y, si el computador se apaga de golpe, el router la borra en una hora.
 """
 import asyncio
 import base64
 import hashlib
 import hmac
 import importlib
+import ipaddress
 import json
 import platform
+import re
 import secrets
 import socket
 import struct
 import subprocess
 import sys
+import time
+import urllib.parse
+import urllib.request
 
-VERSION = 2
+VERSION = 3
 PUERTO = 8766
 PUERTO_PUENTE = 8765
 ORIGENES = {"https://diego5030.github.io"}
@@ -320,6 +327,99 @@ class Puente:
         w.write(self.mensaje(tipo | 0x0100, tid, respuesta))
 
 
+# ---------- Entrada desde fuera: el router la abre si se le pide (UPnP) ----------
+SIN_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class Router:
+    def __init__(self):
+        self.control = self.servicio = self.externo = self.local = None
+
+    def buscar(self, ip):
+        """Encuentra el router de la red donde está `ip`."""
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.bind((ip, 0))
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+            s.settimeout(0.5)
+            for tipo in ("WANIPConnection:1", "WANIPConnection:2", "WANPPPConnection:1"):
+                s.sendto((f"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\n"
+                          f"ST: urn:schemas-upnp-org:service:{tipo}\r\n\r\n").encode(), ("239.255.255.250", 1900))
+            limite, vistos = time.monotonic() + 3, set()
+            while time.monotonic() < limite:
+                try:
+                    datos, de = s.recvfrom(4096)
+                except OSError:
+                    continue
+                m = re.search(rb"(?im)^location:\s*(http://\S+)", datos)
+                url = m and m[1].decode("latin-1")
+                # Solo se le cree a un aparato de la misma casa que habla de sí mismo.
+                if not url or url in vistos or urllib.parse.urlsplit(url).hostname != de[0] or not ipaddress.ip_address(de[0]).is_private:
+                    continue
+                vistos.add(url)
+                try:
+                    if self.leer(url):
+                        self.local = ip
+                        return True
+                except (OSError, ValueError):
+                    pass
+        return False
+
+    def leer(self, url):
+        with SIN_PROXY.open(url, timeout=4) as r:
+            xml = r.read(200_000).decode("utf-8", "replace")
+        for bloque in re.findall(r"<service>(.*?)</service>", xml, re.S):
+            tipo = re.search(r"<serviceType>\s*(urn:schemas-upnp-org:service:WAN(?:IP|PPP)Connection:\d)\s*<", bloque)
+            ruta = re.search(r"<controlURL>\s*(\S+?)\s*<", bloque)
+            if tipo and ruta:
+                control = urllib.parse.urljoin(url, ruta[1])
+                if urllib.parse.urlsplit(control).hostname == urllib.parse.urlsplit(url).hostname:
+                    self.control, self.servicio = control, tipo[1]
+                    return True
+        return False
+
+    def pedir(self, accion, **datos):
+        cuerpo = "".join(f"<{k}>{v}</{k}>" for k, v in datos.items())
+        xml = ('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+               's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
+               f'<u:{accion} xmlns:u="{self.servicio}">{cuerpo}</u:{accion}></s:Body></s:Envelope>')
+        q = urllib.request.Request(self.control, xml.encode(), {"Content-Type": 'text/xml; charset="utf-8"',
+                                                                "SOAPAction": f'"{self.servicio}#{accion}"'})
+        with SIN_PROXY.open(q, timeout=5) as r:
+            return r.read(50_000).decode("utf-8", "replace")
+
+    def abrir(self, ips):
+        """Devuelve (ip pública, puerto) o el motivo por el que no se pudo."""
+        if not (self.control and self.local in ips):
+            self.control = self.externo = None
+            if not any(self.buscar(ip) for ip in ips if ipaddress.ip_address(ip).is_private):
+                return "sin_router"
+        try:
+            m = re.search(r"<NewExternalIPAddress>\s*([\d.]+)", self.pedir("GetExternalIPAddress"))
+            publica = m and m[1]
+            if not publica or not ipaddress.ip_address(publica).is_global:
+                return "compartida"                               # el proveedor pone otro router por encima
+            for _ in range(3):
+                puerto = self.externo or 20000 + secrets.randbelow(40000)
+                try:
+                    self.pedir("AddPortMapping", NewRemoteHost="", NewExternalPort=puerto, NewProtocol="TCP", NewInternalPort=PUERTO_PUENTE,
+                               NewInternalClient=self.local, NewEnabled=1, NewPortMappingDescription="Control remoto", NewLeaseDuration=3600)
+                    self.externo = puerto
+                    return publica, puerto
+                except OSError:
+                    self.externo = None
+        except (OSError, ValueError):
+            self.control = None
+        return "rechazado"
+
+    def cerrar(self):
+        if self.control and self.externo:
+            try:
+                self.pedir("DeletePortMapping", NewRemoteHost="", NewExternalPort=self.externo, NewProtocol="TCP")
+            except OSError:
+                pass
+        self.externo = None
+
+
 # ---------- WebSocket mínimo (RFC 6455), sin librerías extra ----------
 async def leer_mensaje(r):
     """Devuelve (código, datos) de un mensaje completo."""
@@ -384,7 +484,38 @@ async def conversar(r, w):
 
     enviar({"t": "hola", "v": VERSION, "nombre": socket.gethostname(),
             "pantallas": control.pantallas, "ips": direcciones()})
-    puente = Puente()
+    puente, router = Puente(), Router()
+    estado = {"compartiendo": False, "afuera": False, "cambio": asyncio.Event()}
+
+    async def vigilar_red():
+        """Avisa a la página cuando cambia la dirección y mantiene la entrada del router al día."""
+        ips, ultimo, renovar = direcciones(), None, 0
+        try:
+            while True:
+                try:
+                    await asyncio.wait_for(estado["cambio"].wait(), 4)
+                except asyncio.TimeoutError:
+                    pass
+                forzar = estado["cambio"].is_set()
+                estado["cambio"].clear()
+                ahora = await asyncio.to_thread(direcciones)
+                if ahora != ips:
+                    ips, renovar = ahora, 0
+                    puente.ips = set(ips) | {"127.0.0.1"}
+                    enviar({"t": "red", "ips": ips})
+                if not (estado["compartiendo"] and estado["afuera"]):
+                    if router.externo:
+                        await asyncio.to_thread(router.cerrar)
+                    ultimo, renovar = None, 0
+                elif ips and (forzar or time.monotonic() > renovar):
+                    r = await asyncio.to_thread(router.abrir, ips)
+                    renovar = time.monotonic() + (1500 if isinstance(r, tuple) else 60)
+                    if r != ultimo or forzar:
+                        ultimo = r
+                        enviar({"t": "afuera", "ip": r[0], "puerto": r[1]} if isinstance(r, tuple) else {"t": "afuera", "error": r})
+        finally:
+            if router.externo:
+                asyncio.get_running_loop().run_in_executor(None, router.cerrar)
 
     async def avisar_cursor():
         antes = None
@@ -396,6 +527,7 @@ async def conversar(r, w):
             await asyncio.sleep(0.03)
 
     aviso = asyncio.create_task(avisar_cursor())
+    red = asyncio.create_task(vigilar_red())
     try:
         while True:
             op, datos = await leer_mensaje(r)
@@ -410,7 +542,12 @@ async def conversar(r, w):
                         FIN.set()
                         return
                     control.hacer(m)
+                    if m[0] == "afuera":
+                        estado["afuera"] = bool(m[1])
+                        estado["cambio"].set()
                     if m[0] == "activo":
+                        estado["compartiendo"] = bool(m[1])
+                        estado["cambio"].set()
                         if m[1]:
                             try:
                                 await puente.abrir()
@@ -423,6 +560,7 @@ async def conversar(r, w):
                     pass  # un mensaje mal formado o una letra rara no tumba al ayudante
     finally:
         aviso.cancel()
+        red.cancel()
         puente.cerrar()
         control.soltar()
         mantener_despierto(False)

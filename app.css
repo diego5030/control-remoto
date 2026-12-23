@@ -35,6 +35,10 @@ button{cursor:pointer;touch-action:manipulation}
 .pasos li.hecho:not(:last-child)::after{background:var(--verde)}
 .pasos h3{font-size:21px;font-weight:600;line-height:1.25}
 .pasos p{color:var(--tinta2);max-width:52ch}
+.opcion{display:flex;gap:12px;align-items:flex-start;margin-top:16px;cursor:pointer;max-width:52ch}
+.opcion input{flex:none;width:24px;height:24px;margin:1px 0 0;accent-color:var(--azul)}
+.opcion b{font-weight:500}
+.opcion small{display:block;color:var(--tinta2);font-size:15px}
 .nota{margin-top:12px;padding:14px 16px;background:#fff;border-radius:10px;display:grid;gap:8px}
 .nota b{color:var(--tinta)}
 select{min-height:44px;padding:0 10px;border:2px solid var(--linea);border-radius:8px;background:#fff}

@@ -207,10 +207,13 @@ const PC = {
         this.info = m; guardar('ayudante', true); this.pintarAyudante(true);
         if (this.flujo) { this.elegirPantalla(); this.orden(['activo', true]); }
         this.contar();
+      } else if (m.t === 'puente') {
+        this.puente = m.puerto ? m : null;
+        if (!m.puerto && this.flujo) this.aviso('Cierra la ventana negra “Control remoto” de la versión anterior: ocupa el puente que usa el celular. Después deja de compartir y comparte otra vez.');
       } else if (m.t === 'cur') for (const c of this.celulares.values()) if (c.mov && c.mov.readyState === 'open') c.mov.send(e.data);
     };
     ws.onclose = () => {
-      const estaba = !!this.info; this.ws = null; this.info = null;
+      const estaba = !!this.info; this.ws = null; this.info = null; this.puente = null;
       this.pintarAyudante(false, aviso && !estaba); this.contar();
       if (estaba) { clearTimeout(this.vuelve); this.vuelve = setTimeout(() => this.conectarAyudante(false), 4000); }
     };
@@ -270,10 +273,16 @@ const PC = {
     if (turno !== this.turno || !this.flujo) return;
     this.buzon = new Buzon(llave, 'pc', m => this.mensaje(m));
     setTimeout(() => { if (turno === this.turno && this.buzon && !this.buzon.listo) this.aviso('No hay conexión con los servicios que juntan los aparatos. Revisa el internet de este computador.'); }, 12000);
-    this.buzon.alAbrir = () => this.aviso('');
+    this.buzon.alAbrir = () => { if ($('pcAviso').textContent.startsWith('No hay conexión')) this.aviso(''); };
   },
   get nombre() { return this.info ? this.info.nombre : 'Mi computador'; },
   get hielo() { const t = leer('turn', {}); return t.urls ? STUN.concat({ urls: t.urls, username: t.username, credential: t.credential }) : STUN; },
+
+  /* El celular puede entrar por el puente del ayudante, dentro de este mismo computador. */
+  get hieloCelular() {
+    const p = this.puente;
+    return p && this.info ? this.hielo.concat({ urls: this.info.ips.slice(0, 3).map(ip => 'turn:' + ip + ':' + p.puerto + '?transport=tcp'), username: p.usuario, credential: p.clave }) : this.hielo;
+  },
 
   mensaje(m) {
     if (m.t === 'ping') return this.buzon.enviar(m.de, { t: 'pong', nombre: this.nombre });
@@ -308,7 +317,7 @@ const PC = {
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed') this.quitar(c); };
     pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) for (const r of this.rutasPropias(e.candidate)) this.buzon && this.buzon.enviar(c.id, { t: 'ruta', c: r }); };
     await pc.setLocalDescription(await pc.createOffer());
-    this.buzon.enviar(c.id, { t: 'oferta', sdp: pc.localDescription.sdp, hielo: this.hielo });
+    this.buzon.enviar(c.id, { t: 'oferta', sdp: pc.localDescription.sdp, hielo: this.hieloCelular, puente: !!this.puente, ayudante: !!this.info });
   },
   /* El navegador esconde la dirección local tras un nombre ".local" que algunos routers no resuelven.
      El ayudante sí la conoce: se ofrece también, para que en la misma casa la conexión sea directa. */
@@ -381,6 +390,16 @@ const PC = {
     }));
   }
 };
+
+/* Resume qué clase de rutas ofreció cada aparato, sin mostrar direcciones completas. */
+function claseRuta(c) {
+  const p = c.split(' '), a = p[4] || '';
+  if (p[7] === 'relay') return 'puente';
+  if (p[7] === 'srflx' || p[7] === 'prflx') return a.includes(':') ? 'internet v6' : 'internet';
+  if (a.endsWith('.local')) return 'oculta';
+  if (a.startsWith('100.')) return 'Tailscale';
+  return a.includes(':') ? 'v6' : 'casa ' + a.split('.').slice(0, 3).join('.');
+}
 
 /* ==================== Celular: entrada ==================== */
 const nombreAparato = () => /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : 'Otro computador';
@@ -456,11 +475,12 @@ const Visor = {
     if (intento !== this.intento) return;
     const yo = azar(8), rutas = [];
     let oferta = false;
+    const d = this.diag = { pc: new Set(), cel: new Set(), ayudante: false };
     const inicio = Date.now();
     const b = this.buzon = new Buzon(llave, yo, async m => {
       if (intento !== this.intento) return;
       if (m.t === 'oferta' && !oferta) {
-        oferta = true; clearInterval(this.busca); this.estado('Abriendo la pantalla…');
+        oferta = true; d.ayudante = !!m.ayudante; d.puente = !!m.puente; clearInterval(this.busca); this.estado('Abriendo la pantalla…');
         const pc = this.pc = new RTCPeerConnection({ iceServers: m.hielo || STUN, bundlePolicy: 'max-bundle' });
         this.ctl = pc.createDataChannel('ctl', { negotiated: true, id: 0 });
         this.mov = pc.createDataChannel('mov', { negotiated: true, id: 1, ordered: false, maxRetransmits: 0 });
@@ -472,7 +492,7 @@ const Visor = {
           if ('playoutDelayHint' in e.receiver) e.receiver.playoutDelayHint = 0;
           video.srcObject = new MediaStream([e.track]); video.play().catch(() => {});
         };
-        pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) b.enviar('pc', { t: 'ruta', c: e.candidate.toJSON() }); };
+        pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) { d.cel.add(claseRuta(e.candidate.candidate)); b.enviar('pc', { t: 'ruta', c: e.candidate.toJSON() }); } };
         pc.onconnectionstatechange = () => {
           if (intento !== this.intento) return;
           if (pc.connectionState === 'failed') { if (this.vivo) this.caida(); else this.sinRuta(); }
@@ -483,6 +503,7 @@ const Visor = {
         rutas.splice(0).forEach(c => pc.addIceCandidate(c).catch(() => {}));
         setTimeout(() => { if (intento === this.intento && !this.vivo) this.sinRuta(); }, 25000);
       } else if (m.t === 'ruta') {
+        d.pc.add(claseRuta(m.c.candidate));
         if (this.pc && this.pc.remoteDescription) this.pc.addIceCandidate(m.c).catch(() => {}); else rutas.push(m.c);
       }
     });
@@ -493,7 +514,12 @@ const Visor = {
     };
     b.alAbrir = saludar; this.busca = setInterval(saludar, 3000);
   },
-  sinRuta() { this.soltar(true); this.estado('Encontré el computador, pero esta red no deja conectar directo. Prueba con otra red: cambia entre Wi-Fi y datos móviles.', true); },
+  sinRuta() {
+    const d = this.diag, l = s => [...s].join(', ') || 'ninguna';
+    this.soltar(true);
+    this.estado((d.ayudante ? 'Encontré el computador, pero esta red no deja conectar directo. Prueba cambiando entre Wi-Fi y datos móviles.' : 'Encontré el computador, pero allá falta pulsar Activar (paso 1). Hazlo y prueba otra vez.')
+      + '\n\nDetalle: ayudante ' + (d.ayudante ? 'sí' : 'no') + ', puente ' + (d.puente ? 'sí' : 'no') + '. Computador: ' + l(d.pc) + '. Celular: ' + l(d.cel) + '.', true);
+  },
   caida() { if (!this.codigo) return; this.soltar(); this.estado('Se cortó la conexión. Volviendo a entrar…'); clearTimeout(this.otra); this.otra = setTimeout(() => this.codigo && this.conectar(), 1200); },
 
   entrar(intento) {
@@ -531,7 +557,7 @@ const Visor = {
       espera = this.espera || 0;
     }
     const par = todo.find(s => s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded');
-    if (par) { const l = st.get(par.localCandidateId), e = st.get(par.remoteCandidateId); const t = [l && l.candidateType, e && e.candidateType]; tipo = t.includes('relay') ? 'con servidor intermedio' : t.includes('srflx') ? 'directa por internet' : 'directa'; }
+    if (par) { const l = st.get(par.localCandidateId), e = st.get(par.remoteCandidateId); const t = [l && l.candidateType, e && e.candidateType]; tipo = t.includes('relay') ? 'por el puente de tu computador' : t.includes('srflx') ? 'directa por internet' : 'directa'; }
     const ms = Math.round(this.ida / 2 + espera + (enc || 0) + 1000 / ((r && r.framesPerSecond) || 60));
     $('lat').textContent = ms + ' ms'; $('lat').className = ms < 90 ? 'bien' : ms < 220 ? 'medio' : 'mal';
     $('aInfo').textContent = 'Conexión ' + tipo + '. Ida y vuelta ' + Math.round(this.ida) + ' ms. Imagen ' + video.videoWidth + '×' + video.videoHeight + (r && r.framesPerSecond ? ' a ' + Math.round(r.framesPerSecond) + ' cuadros.' : '.');

@@ -5,22 +5,27 @@ Mueve el mouse y escribe en este computador cuando lo pide la página de Control
 No abre ninguna ventana. Para cerrarlo: botón "Apagar ayudante" en la página.
 
 Seguridad:
-  - Solo escucha en 127.0.0.1, así que nadie puede entrar desde otra máquina ni desde la red.
-  - Solo acepta conexiones cuyo origen sea la página de abajo (el navegador no deja falsificarlo).
+  - Las órdenes solo se reciben en 127.0.0.1 y solo desde la página de abajo (el navegador no deja falsificar el origen).
+  - Mientras se comparte la pantalla abre además un puente (TURN) en la red de la casa, puerto 8765, para que el
+    celular llegue aunque el router o el firewall estorben. Pide una clave nueva cada vez y solo comunica con el
+    navegador de este mismo computador; lo que pasa por él va cifrado.
 """
 import asyncio
 import base64
 import hashlib
+import hmac
 import importlib
 import json
 import platform
+import secrets
 import socket
 import struct
 import subprocess
 import sys
 
-VERSION = 1
+VERSION = 2
 PUERTO = 8766
+PUERTO_PUENTE = 8765
 ORIGENES = {"https://diego5030.github.io"}
 
 ES_WINDOWS = platform.system() == "Windows"
@@ -171,6 +176,150 @@ class Control:
             self.soltar()
 
 
+# ---------- Puente: servidor TURN mínimo por TCP (RFC 5766) ----------
+MAGIA = 0x2112A442
+
+
+class Puente:
+    def __init__(self):
+        self.usuario, self.clave = secrets.token_hex(6), secrets.token_hex(16)
+        self.llave = hashlib.md5(f"{self.usuario}:casa:{self.clave}".encode()).digest()
+        self.nonce = secrets.token_hex(12).encode()
+        self.ips = set(direcciones()) | {"127.0.0.1"}
+        self.servidor, self.activos = None, set()
+
+    async def abrir(self):
+        if not self.servidor:
+            self.servidor = await asyncio.start_server(self.cliente, "0.0.0.0", PUERTO_PUENTE)
+
+    def cerrar(self):
+        if self.servidor:
+            self.servidor.close()
+            self.servidor = None
+        for w in list(self.activos):
+            w.close()
+
+    @staticmethod
+    def atributo(tipo, valor):
+        return struct.pack(">HH", tipo, len(valor)) + valor + bytes(-len(valor) % 4)
+
+    @staticmethod
+    def xor_dir(ip, puerto):
+        return struct.pack(">BBHI", 0, 1, puerto ^ (MAGIA >> 16), struct.unpack(">I", socket.inet_aton(ip))[0] ^ MAGIA)
+
+    @staticmethod
+    def leer_dir(v):
+        _, familia, puerto, ip = struct.unpack(">BBHI", v[:8])
+        return (socket.inet_ntoa(struct.pack(">I", ip ^ MAGIA)), puerto ^ (MAGIA >> 16)) if familia == 1 else None
+
+    def mensaje(self, tipo, tid, atributos, firmar=True):
+        cuerpo = b"".join(self.atributo(t, v) for t, v in atributos)
+        if firmar:
+            firma = hmac.new(self.llave, struct.pack(">HHI", tipo, len(cuerpo) + 24, MAGIA) + tid + cuerpo, "sha1").digest()
+            cuerpo += self.atributo(0x0008, firma)
+        return struct.pack(">HHI", tipo, len(cuerpo), MAGIA) + tid + cuerpo
+
+    def autentico(self, crudo, ats):
+        firma, usuario = ats.get(0x0008), ats.get(0x0006)
+        if not firma or usuario != self.usuario.encode() or ats.get(0x0015) != self.nonce:
+            return False
+        hasta = ats["firma_en"]
+        previo = crudo[:2] + struct.pack(">H", hasta + 24 - 20) + crudo[4:hasta]
+        return hmac.compare_digest(hmac.new(self.llave, previo, "sha1").digest(), firma)
+
+    async def cliente(self, r, w):
+        if len(self.activos) >= 12:
+            return w.close()
+        self.activos.add(w)
+        w.get_extra_info("socket").setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        estado = {"udp": None, "canales": {}, "por_dir": {}}
+        try:
+            while True:
+                cab = await asyncio.wait_for(r.readexactly(4), 60 if estado["udp"] else 10)
+                tipo, largo = struct.unpack(">HH", cab)
+                if tipo & 0xC000 == 0x4000:                       # datos por un canal ya abierto
+                    datos = (await r.readexactly(largo + (-largo % 4)))[:largo]
+                    destino = estado["canales"].get(tipo)
+                    if destino and estado["udp"]:
+                        estado["udp"].sendto(datos, destino)
+                    continue
+                if tipo & 0xC000 or largo > 4096:
+                    return
+                crudo = cab + await r.readexactly(16 + largo)
+                await self.pedido(w, estado, tipo, crudo)
+        except (asyncio.IncompleteReadError, asyncio.TimeoutError, OSError, struct.error):
+            pass
+        finally:
+            self.activos.discard(w)
+            if estado["udp"]:
+                estado["udp"].close()
+            w.close()
+
+    async def pedido(self, w, estado, tipo, crudo):
+        tid, ats, pares, i = crudo[8:20], {}, [], 20
+        while i + 4 <= len(crudo):
+            t, n = struct.unpack(">HH", crudo[i:i + 4])
+            if t == 0x0008:
+                ats["firma_en"] = i
+            v = crudo[i + 4:i + 4 + n]
+            if t == 0x0012:
+                pares.append(self.leer_dir(v))
+            ats[t] = v
+            i += 4 + n + (-n % 4)
+        if tipo == 0x0016:                                        # envío suelto hacia el navegador
+            if estado["udp"] and pares and pares[0] and pares[0][0] in self.ips:
+                estado["udp"].sendto(ats.get(0x0013, b""), pares[0])
+            return
+        origen = w.get_extra_info("peername")
+        if tipo == 0x0001:
+            return w.write(self.mensaje(0x0101, tid, [(0x0020, self.xor_dir(*origen[:2]))], False))
+
+        def error(codigo, texto, extra=()):
+            w.write(self.mensaje(tipo | 0x0110, tid, [(0x0009, bytes([0, 0, codigo // 100, codigo % 100]) + texto), *extra], False))
+
+        if tipo not in (0x0003, 0x0004, 0x0008, 0x0009):
+            return error(400, b"Bad Request")
+        if not self.autentico(crudo, ats):
+            return error(401, b"Unauthorized", [(0x0014, b"casa"), (0x0015, self.nonce)])
+        respuesta = []
+        if tipo == 0x0003:                                        # pedir un puente
+            if estado["udp"]:
+                return error(437, b"Allocation Mismatch")
+            propia = w.get_extra_info("sockname")[0]
+
+            class Vuelta(asyncio.DatagramProtocol):
+                def datagram_received(_, datos, de):              # noqa: N805
+                    if de[0] not in self.ips or w.transport.get_write_buffer_size() > 400_000:
+                        return                                    # red atorada: mejor perder que acumular retraso
+                    canal = estado["por_dir"].get(de)
+                    if canal:
+                        w.write(struct.pack(">HH", canal, len(datos)) + datos + bytes(-len(datos) % 4))
+                    else:
+                        w.write(self.mensaje(0x0017, secrets.token_bytes(12), [(0x0012, self.xor_dir(*de)), (0x0013, datos)], False))
+
+            udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(Vuelta, local_addr=(propia, 0))
+            udp.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
+            estado["udp"] = udp
+            respuesta = [(0x0016, self.xor_dir(*udp.get_extra_info("sockname"))), (0x0020, self.xor_dir(*origen[:2])), (0x000D, struct.pack(">I", 600))]
+        elif not estado["udp"]:
+            return error(437, b"Allocation Mismatch")
+        elif tipo == 0x0004:                                      # renovar o terminar
+            vida = struct.unpack(">I", ats.get(0x000D, struct.pack(">I", 600)))[0]
+            respuesta = [(0x000D, struct.pack(">I", min(600, vida)))]
+            if vida == 0:
+                estado["udp"].close()
+                estado["udp"] = None
+        else:                                                     # permisos y canales: solo hacia este computador
+            if not pares or any(p is None or p[0] not in self.ips for p in pares):
+                return error(403, b"Forbidden")
+            if tipo == 0x0009:
+                canal = struct.unpack(">H", ats[0x000C][:2])[0]
+                if not 0x4000 <= canal <= 0x7FFE:
+                    return error(400, b"Bad Request")
+                estado["canales"][canal], estado["por_dir"][pares[0]] = pares[0], canal
+        w.write(self.mensaje(tipo | 0x0100, tid, respuesta))
+
+
 # ---------- WebSocket mínimo (RFC 6455), sin librerías extra ----------
 async def leer_mensaje(r):
     """Devuelve (código, datos) de un mensaje completo."""
@@ -235,6 +384,7 @@ async def conversar(r, w):
 
     enviar({"t": "hola", "v": VERSION, "nombre": socket.gethostname(),
             "pantallas": control.pantallas, "ips": direcciones()})
+    puente = Puente()
 
     async def avisar_cursor():
         antes = None
@@ -260,10 +410,20 @@ async def conversar(r, w):
                         FIN.set()
                         return
                     control.hacer(m)
+                    if m[0] == "activo":
+                        if m[1]:
+                            try:
+                                await puente.abrir()
+                                enviar({"t": "puente", "puerto": PUERTO_PUENTE, "usuario": puente.usuario, "clave": puente.clave})
+                            except OSError:
+                                enviar({"t": "puente", "puerto": 0})   # ocupado: suele ser la versión vieja abierta
+                        else:
+                            puente.cerrar()
                 except Exception:
                     pass  # un mensaje mal formado o una letra rara no tumba al ayudante
     finally:
         aviso.cancel()
+        puente.cerrar()
         control.soltar()
         mantener_despierto(False)
 
@@ -283,4 +443,6 @@ async def principal():
 
 
 if __name__ == "__main__":
-    asyncio.run(principal())
+    # En Windows, el otro tipo de bucle deja de recibir UDP tras un aviso de puerto cerrado.
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as corredor:
+        corredor.run(principal())

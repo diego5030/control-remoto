@@ -143,6 +143,12 @@ function reloj(f) {
   return () => oyentesReloj.delete(f);
 }
 
+/* Acepta "relay1.ejemplo.com:3478", con o sin "turn:" delante, y descarta lo que no sea una dirección. */
+function servidorPuente(t) {
+  const m = /^(?:turns?:)?([a-z0-9.-]+\.[a-z0-9-]+)(?::(\d{2,5}))?/i.exec(String(t || '').trim());
+  return m ? m[1] + ':' + (m[2] || 3478) : '';
+}
+
 /* ==================== Computador ==================== */
 const PC = {
   codigo: null, buzon: null, flujo: null, ws: null, info: null, celulares: new Map(), oculto: false,
@@ -163,9 +169,19 @@ const PC = {
     $('selPantalla').onchange = e => this.orden(['pantalla', +e.target.value]);
     const t = leer('turn', {});
     $('tUrl').value = t.urls || ''; $('tUsr').value = t.username || ''; $('tCla').value = t.credential || '';
-    $('bTurn').onclick = () => {
-      guardar('turn', { urls: $('tUrl').value.trim(), username: $('tUsr').value.trim(), credential: $('tCla').value });
-      $('bTurn').textContent = 'Guardado'; setTimeout(() => { $('bTurn').textContent = 'Guardar'; }, 1500);
+    $('bTurn').onclick = async () => {
+      const b = $('bTurn'), d = servidorPuente($('tUrl').value), u = $('tUsr').value.trim(), k = $('tCla').value.trim();
+      guardar('turn', { urls: d, username: u, credential: k });
+      if (!d || !u || !k) { $('turnTxt').textContent = d || u || k ? 'Faltan datos: se necesitan la dirección, el usuario y la clave.' : 'Sin servidor.'; return; }
+      b.disabled = true; $('turnTxt').textContent = 'Probando…';
+      const pc = new RTCPeerConnection({ iceServers: this.hielo.slice(-1), iceTransportPolicy: 'relay' });
+      const bien = await new Promise(r => {
+        pc.onicecandidate = e => { if (e.candidate && e.candidate.candidate) r(true); };
+        setTimeout(() => r(false), 9000);
+        pc.createDataChannel('x'); pc.createOffer().then(o => pc.setLocalDescription(o));
+      });
+      pc.close(); b.disabled = false;
+      $('turnTxt').textContent = bien ? 'Funciona. El celular ya puede entrar desde cualquier red.' : 'El servidor no respondió con esos datos. Revísalos y guarda otra vez.';
     };
     window.addEventListener('beforeunload', e => { if (this.flujo) e.preventDefault(); });
     // Solo se conecta sin preguntar si el permiso ya fue dado antes.
@@ -294,7 +310,10 @@ const PC = {
     this.buzon.alAbrir = () => { if ($('pcAviso').textContent.startsWith('No hay conexión')) this.aviso(''); };
   },
   get nombre() { return this.info ? this.info.nombre : 'Mi computador'; },
-  get hielo() { const t = leer('turn', {}); return t.urls ? STUN.concat({ urls: t.urls, username: t.username, credential: t.credential }) : STUN; },
+  get hielo() {
+    const t = leer('turn', {}), d = servidorPuente(t.urls);
+    return d && t.username && t.credential ? STUN.concat({ urls: ['turn:' + d, 'turn:' + d + '?transport=tcp'], username: t.username, credential: t.credential }) : STUN;
+  },
 
   /* El celular puede entrar por el puente del ayudante, dentro de este mismo computador. */
   get hieloCelular() {

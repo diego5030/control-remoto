@@ -16,7 +16,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icono.png">
 <link rel="apple-touch-icon" href="icono.png">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 </head>
 <body>
 
@@ -84,12 +84,13 @@
         <button id="bNuevo" class="enlace">Cambiar código</button>
       </div>
       <details>
-        <summary>Conexión avanzada</summary>
-        <p>Solo si el celular no logra conectar con datos móviles. Pega aquí los datos de un servidor TURN.</p>
-        <label>Dirección <input id="tUrl" placeholder="turn:servidor:3478" autocomplete="off" spellcheck="false"></label>
+        <summary>Conectar desde cualquier red</summary>
+        <p>Pega los datos de tu cuenta de ExpressTURN. Se guardan solo en este computador y se envían cifrados a tu celular.</p>
+        <label>Dirección <input id="tUrl" placeholder="relay1.expressturn.com:3478" autocomplete="off" spellcheck="false"></label>
         <label>Usuario <input id="tUsr" autocomplete="off" spellcheck="false"></label>
         <label>Clave <input id="tCla" type="password" autocomplete="off"></label>
-        <button id="bTurn" class="boton suave">Guardar</button>
+        <button id="bTurn" class="boton suave">Guardar y probar</button>
+        <p id="turnTxt" role="status" aria-live="polite"></p>
       </details>
     </section>
   </div>
@@ -155,6 +156,6 @@
 </div>
 
 <script src="qr.js?v=1" defer></script>
-<script src="app.js?v=3" defer></script>
+<script src="app.js?v=4" defer></script>
 </body>
 </html>

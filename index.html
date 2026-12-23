@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src wss://0.peerjs.com wss://broker.emqx.io:8084 wss://broker.hivemq.com:8884 ws://127.0.0.1:8766; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="description" content="Maneja tu computador desde el celular.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Control remoto">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#10243a">
+<title>Control remoto</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono.png">
+<link rel="apple-touch-icon" href="icono.png">
+<link rel="stylesheet" href="app.css?v=1">
+</head>
+<body>
+
+<!-- ============ COMPUTADOR ============ -->
+<main id="pc" class="pagina" hidden>
+  <header class="tope">
+    <h1>Control remoto</h1>
+    <button class="enlace" data-ir="cel">Usar este aparato como control</button>
+  </header>
+
+  <div class="dos">
+    <section class="pasos" aria-label="Pasos">
+      <h2 id="pcTitulo">Maneja este computador desde tu celular</h2>
+      <ol>
+        <li id="p1">
+          <div>
+            <h3>Activa el mouse y el teclado</h3>
+            <p id="p1txt">Conecta la página con el ayudante de este computador.</p>
+            <div class="fila">
+              <button id="bAyuda" class="boton">Activar</button>
+              <button id="bApagar" class="enlace" hidden>Apagar ayudante</button>
+            </div>
+            <div id="p1falta" class="nota" hidden>
+              <p><b>No encontré el ayudante.</b> Es un archivo pequeño, sin ventanas, que mueve el mouse por la página.</p>
+              <p><a href="Ayudante.pyw" download>Descargar ayudante</a>, ábrelo con doble clic y pulsa Activar otra vez. Necesita Python, gratis en la Microsoft Store.</p>
+              <p>Si Chrome preguntó por acceder a aplicaciones de este dispositivo, tiene que quedar en Permitir.</p>
+            </div>
+          </div>
+        </li>
+        <li id="p2">
+          <div>
+            <h3>Comparte la pantalla</h3>
+            <p id="p2txt">Elige “Pantalla completa” en la ventana que abre el navegador.</p>
+            <div class="fila">
+              <button id="bCompartir" class="boton">Compartir pantalla</button>
+              <button id="bParar" class="boton suave" hidden>Dejar de compartir</button>
+              <label id="cualPantalla" hidden>Pantalla <select id="selPantalla"></select></label>
+            </div>
+          </div>
+        </li>
+        <li id="p3">
+          <div>
+            <h3>Entra desde el celular</h3>
+            <p id="p3txt">Escanea el código con la cámara. Solo hace falta la primera vez.</p>
+            <ul id="listaCel" class="celulares"></ul>
+          </div>
+        </li>
+      </ol>
+      <p id="pcAviso" class="aviso" role="status" aria-live="polite" hidden></p>
+    </section>
+
+    <section class="vincular" aria-label="Código de este computador">
+      <div id="tarjeta">
+        <div id="qr" role="img" aria-label="Código QR para abrir la página en el celular"></div>
+        <p>O escribe este código en la página:</p>
+        <div id="teclas" class="teclas"></div>
+      </div>
+      <div id="tapado" hidden>
+        <p class="grande">Código oculto</p>
+        <p>Quien lo tenga puede manejar este computador mientras compartes.</p>
+      </div>
+      <div class="fila centro">
+        <button id="bVer" class="enlace">Ocultar código</button>
+        <button id="bNuevo" class="enlace">Cambiar código</button>
+      </div>
+      <details>
+        <summary>Conexión avanzada</summary>
+        <p>Solo si el celular no logra conectar con datos móviles. Pega aquí los datos de un servidor TURN.</p>
+        <label>Dirección <input id="tUrl" placeholder="turn:servidor:3478" autocomplete="off" spellcheck="false"></label>
+        <label>Usuario <input id="tUsr" autocomplete="off" spellcheck="false"></label>
+        <label>Clave <input id="tCla" type="password" autocomplete="off"></label>
+        <button id="bTurn" class="boton suave">Guardar</button>
+      </details>
+    </section>
+  </div>
+</main>
+
+<!-- ============ CELULAR: ENTRADA ============ -->
+<main id="cel" class="pagina" hidden>
+  <header class="tope">
+    <h1>Control remoto</h1>
+  </header>
+  <section class="entrada">
+    <h2>Conéctate a tu computador</h2>
+    <ul id="guardados" class="guardados"></ul>
+    <label for="codigo" id="lblCodigo">Código que muestra el computador</label>
+    <input id="codigo" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="14" placeholder="XXXX-XXXX-XXXX">
+    <button id="bConectar" class="boton ancho">Conectar</button>
+    <p id="celAviso" class="aviso" role="status" aria-live="polite" hidden></p>
+    <p class="pie">¿No tienes código? Abre esta misma página en el computador.</p>
+    <button class="enlace" data-ir="pc">Este aparato es el computador</button>
+  </section>
+</main>
+
+<!-- ============ CELULAR: PANTALLA ============ -->
+<div id="visor" hidden>
+  <div id="barra" role="toolbar" aria-label="Controles">
+    <button id="bSalir" aria-label="Salir"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg><span>Salir</span></button>
+    <button id="bTeclado" aria-label="Abrir teclado"><svg viewBox="0 0 24 24"><path d="M3 6h18v12H3zM7 10h0M11 10h0M15 10h0M18 10h0M8 14h8"/></svg><span>Teclado</span></button>
+    <button id="bTeclas" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 5h14v14H5zM9 15l3-6 3 6M10 13h4"/></svg><span>Teclas</span></button>
+    <button id="bZoom" aria-label="Zoom"><svg viewBox="0 0 24 24"><path d="M10.500 4a6.500 6.500 0 1 0 0 13a6.500 6.500 0 1 0 0-13M15.500 15.500L20 20M10.500 8v5M8 10.500h5"/></svg><span id="zTxt">1x</span></button>
+    <button id="bAjustes" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg><span>Ajustes</span></button>
+    <output id="lat" aria-label="Retraso">–</output>
+  </div>
+  <div id="escena">
+    <video id="video" autoplay playsinline muted></video>
+    <svg id="puntero" viewBox="0 0 24 30" hidden><path d="M2 2v21l5.500-5 3.700 8.500 4-1.700-3.700-8.300H19z"/></svg>
+    <p id="estado" role="status" aria-live="polite"></p>
+    <button id="bReintentar" class="boton" hidden>Reintentar</button>
+    <p id="ayuda"></p>
+  </div>
+  <div id="raton" role="group" aria-label="Botones del mouse">
+    <button id="mI" aria-label="Clic izquierdo. Mantén pulsado para arrastrar">Clic izq.</button>
+    <button id="mArr" class="chico" aria-label="Subir">▲</button>
+    <button id="mM" class="chico" aria-label="Clic de la rueda">●</button>
+    <button id="mAba" class="chico" aria-label="Bajar">▼</button>
+    <button id="mD" aria-label="Clic derecho">Clic der.</button>
+  </div>
+  <div id="panelTeclas" class="panel rejilla" hidden>
+    <button data-k="esc">Esc</button><button data-k="tab">Tab</button><button data-k="up" aria-label="Arriba">↑</button><button data-k="backspace">Borrar</button><button data-k="enter">Enter</button>
+    <button data-k="home">Inicio</button><button data-k="left" aria-label="Izquierda">←</button><button data-k="down" aria-label="Abajo">↓</button><button data-k="right" aria-label="Derecha">→</button><button data-k="end">Fin</button>
+    <button data-k="mod+c">Copiar</button><button data-k="mod+v">Pegar</button><button data-k="mod+x">Cortar</button><button data-k="mod+z">Deshacer</button><button data-k="mod+a">Todo</button>
+    <button data-k="alt+tab">Alt+Tab</button><button data-k="alt+f4">Cerrar</button><button data-k="win">Windows</button><button data-k="delete">Supr</button><button data-k="f5">F5</button>
+  </div>
+  <div id="panelAjustes" class="panel ajustes" hidden>
+    <label>Imagen <select id="aCalidad"><option value="auto">Automática</option><option value="nitida">Más nítida</option><option value="fluida">Más fluida</option><option value="datos">Gastar menos datos</option></select></label>
+    <label>Al tocar la pantalla <select id="aModo"><option value="raton">Mover el mouse</option><option value="toque">Clic donde toco</option></select></label>
+    <label>Velocidad del mouse <input type="range" id="aVel" min="0.5" max="4" step="0.1"></label>
+    <label>Velocidad de la rueda <input type="range" id="aRueda" min="1" max="5" step="1"></label>
+    <label>Invertir la rueda <input type="checkbox" id="aInv"></label>
+    <label>Botones del mouse abajo <input type="checkbox" id="aBot"></label>
+    <p id="aInfo"></p>
+  </div>
+  <input id="kb" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="Escribir en el computador" tabindex="-1">
+</div>
+
+<script src="qr.js?v=1" defer></script>
+<script src="app.js?v=1" defer></script>
+</body>
+</html>

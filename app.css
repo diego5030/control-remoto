@@ -1,0 +1,114 @@
+@font-face{font-family:Rubik;src:url(rubik.woff2) format("woff2");font-weight:300 900;font-display:swap}
+:root{--niebla:#dbe5ec;--papel:#f7fafc;--tinta:#10243a;--tinta2:#4a5f75;--linea:#b4c4d1;--boton:#ffc52e;--boton2:#d99a00;--azul:#1c5a9e;--verde:#177a4f;--rojo:#b3261e;--barra:#10243a;--barra2:#203c59;--alto:100dvh}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%;background:var(--niebla);color:var(--tinta);font:400 17px/1.45 Rubik,system-ui,sans-serif}
+h1,h2,h3,p,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--azul);outline-offset:3px}
+
+/* Botones */
+.boton{min-height:48px;padding:10px 22px 12px;border:0;border-radius:10px;background:var(--boton);box-shadow:inset 0 -4px 0 var(--boton2);font-weight:600}
+.boton:active{box-shadow:inset 0 3px 0 var(--boton2);padding:12px 22px 10px}
+.boton:disabled{opacity:.55;cursor:default}
+.boton.suave{background:#fff;box-shadow:inset 0 0 0 2px var(--linea),inset 0 -4px 0 var(--linea)}
+.ancho{width:100%}
+.enlace,a{color:var(--azul);text-decoration:underline;text-underline-offset:3px}
+.enlace{background:none;border:0;padding:10px 0;min-height:44px}
+.fila{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-top:10px}
+.centro{justify-content:center}
+.aviso{margin-top:18px;padding:12px 16px;border-left:5px solid var(--rojo);background:#fff}
+
+/* Página del computador */
+.pagina{max-width:1080px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 24px 48px}
+.tope{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 20px;min-height:52px}
+.tope h1{font-size:19px;font-weight:600}
+.dos{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:56px;align-items:start;margin-top:28px}
+.pasos h2,.entrada h2{font-size:clamp(30px,4vw,44px);line-height:1.08;font-weight:700;letter-spacing:-.02em;text-wrap:balance}
+.pasos ol{margin-top:34px;counter-reset:paso}
+.pasos li{counter-increment:paso;position:relative;padding:0 0 32px 62px}
+.pasos li::before{content:counter(paso);position:absolute;left:0;top:-4px;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:#fff;box-shadow:inset 0 0 0 2px var(--linea)}
+.pasos li:not(:last-child)::after{content:"";position:absolute;left:19px;top:42px;bottom:8px;width:2px;background:var(--linea)}
+.pasos li.hecho::before{content:"✓";background:var(--verde);color:#fff;box-shadow:none}
+.pasos li.hecho:not(:last-child)::after{background:var(--verde)}
+.pasos h3{font-size:21px;font-weight:600;line-height:1.25}
+.pasos p{color:var(--tinta2);max-width:52ch}
+.nota{margin-top:12px;padding:14px 16px;background:#fff;border-radius:10px;display:grid;gap:8px}
+.nota b{color:var(--tinta)}
+select{min-height:44px;padding:0 10px;border:2px solid var(--linea);border-radius:8px;background:#fff}
+.celulares li{all:unset;display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:10px;padding:6px 16px;background:#fff;border-radius:10px}
+.celulares li::before,.celulares li::after{content:none!important}
+.celulares small{display:block;color:var(--verde)}
+
+.vincular{background:var(--papel);border-radius:22px;padding:28px;text-align:center}
+.vincular p{color:var(--tinta2)}
+.vincular .grande{font-size:24px;font-weight:600;color:var(--tinta)}
+#tapado{padding:56px 10px}
+#qr{width:230px;margin:0 auto 16px;padding:14px;background:#fff;border-radius:12px}
+#qr svg{display:block;width:100%;height:auto}
+/* El código se ve como las teclas de un control */
+.teclas{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;max-width:276px;margin:14px auto 6px}
+.teclas span{height:52px;border-radius:9px;background:var(--boton);box-shadow:inset 0 -5px 0 var(--boton2);display:grid;place-items:center;padding-bottom:4px;font-weight:700;font-size:25px}
+details{margin-top:8px;text-align:left;border-top:2px solid var(--linea);padding-top:12px}
+summary{cursor:pointer;color:var(--tinta2);min-height:32px}
+details p{font-size:15px;margin:6px 0}
+details label{display:grid;gap:3px;margin:10px 0;font-size:15px}
+details input{min-height:44px;padding:0 12px;border:2px solid var(--linea);border-radius:8px;background:#fff}
+
+/* Entrada del celular */
+.entrada{max-width:440px;margin:26px auto 0;display:grid;gap:12px}
+.entrada h2{margin-bottom:10px}
+.entrada label{font-weight:500}
+#codigo{min-height:62px;width:100%;padding:0 16px;border:2px solid var(--linea);border-radius:10px;background:#fff;font-size:24px;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+#codigo::placeholder{color:#a9b8c5;font-weight:400}
+.pie{color:var(--tinta2);margin-top:14px}
+.guardados{display:grid;gap:10px}
+.guardados:not(:empty){margin-bottom:18px}
+.guardados li{display:flex;background:var(--papel);border-radius:14px;overflow:hidden}
+.guardados .abrir{flex:1;text-align:left;background:none;border:0;padding:16px 18px;min-height:76px}
+.guardados b{display:block;font-size:21px;font-weight:600}
+.guardados small{color:var(--tinta2);font-size:15px}
+.guardados small.si{color:var(--verde);font-weight:500}
+.guardados .quitar{border:0;background:none;color:var(--tinta2);padding:0 18px;font-size:15px}
+
+/* Visor */
+#visor{position:fixed;left:0;right:0;top:0;height:var(--alto);display:flex;flex-direction:column;background:#000;color:#fff;overflow:hidden;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#barra,#raton,.panel{background:var(--barra);flex:none;padding-left:max(6px,env(safe-area-inset-left));padding-right:max(6px,env(safe-area-inset-right))}
+#barra{display:flex;align-items:center;gap:2px;padding-top:env(safe-area-inset-top)}
+#barra button{flex:1;min-width:0;min-height:54px;display:grid;place-items:center;align-content:center;gap:2px;border:0;background:none;border-radius:8px;font-size:12px}
+#barra svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#barra button.on{color:var(--boton)}
+#lat{flex:0 0 66px;text-align:center;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+#lat.bien{color:#6fe0a8}#lat.medio{color:var(--boton)}#lat.mal{color:#ff9d94}
+#escena{flex:1;position:relative;overflow:hidden;touch-action:none;min-height:0}
+#video{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;pointer-events:none;background:#000}
+#puntero{position:absolute;left:-2px;top:-2px;width:21px;height:27px;pointer-events:none;will-change:transform;fill:#fff;stroke:#000;stroke-width:1.800;stroke-linejoin:round}
+#estado{position:absolute;left:24px;right:24px;top:36%;text-align:center;font-size:19px;pointer-events:none;text-wrap:balance}
+#estado:empty,#ayuda:empty{display:none}
+#bReintentar{position:absolute;left:50%;top:60%;transform:translateX(-50%);color:var(--tinta)}
+#ayuda{position:absolute;left:10px;right:10px;bottom:10px;padding:11px 14px;border-radius:10px;background:#10243aee;font-size:15px;pointer-events:none}
+#raton{display:flex;gap:6px;padding-top:7px;padding-bottom:max(7px,env(safe-area-inset-bottom))}
+#raton button{flex:1;min-width:0;min-height:54px;padding:4px;border:0;border-radius:9px;background:var(--barra2);font-size:15px;font-weight:600}
+#raton .chico{flex:0 0 54px;font-size:18px}
+#raton button.on,.panel button:active{background:var(--boton);color:var(--tinta)}
+.panel{padding-top:8px;padding-bottom:max(10px,env(safe-area-inset-bottom));max-height:46vh;overflow:auto}
+.rejilla{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.rejilla button{min-height:46px;padding:2px;border:0;border-radius:8px;background:var(--barra2);font-size:14px}
+.ajustes label{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:50px;padding:0 10px}
+.ajustes select{background:var(--barra2);border-color:#46617e;max-width:55%}
+.ajustes input[type=range]{width:45%;height:32px;accent-color:var(--boton)}
+.ajustes input[type=checkbox]{width:26px;height:26px;accent-color:var(--boton)}
+.ajustes p{padding:8px 10px;color:#b9cadb;font-size:14px}
+#kb{position:absolute;left:0;bottom:0;width:2px;height:2px;opacity:0;font-size:16px;border:0;padding:0}
+
+@media (max-width:900px){.dos{grid-template-columns:1fr;gap:20px}.vincular{max-width:420px}}
+@media (max-width:480px){.pagina{padding-left:18px;padding-right:18px}}
+/* Celular acostado: barras más bajas para dejarle espacio a la pantalla */
+@media (orientation:landscape) and (max-height:500px){
+  #barra button{min-height:40px;display:flex;justify-content:center;gap:7px;font-size:13px}
+  #barra svg{width:19px;height:19px}
+  #raton{padding-top:5px;padding-bottom:max(5px,env(safe-area-inset-bottom))}
+  #raton button{min-height:42px}
+}
